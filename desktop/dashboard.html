@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sleep Sound</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.5 "Segoe UI", sans-serif; background: #10131b; color: #e8ebf3; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 36px 22px; }
+    main { max-width: 900px; margin: auto; }
+    h1 { margin: 0 0 4px; font-size: 25px; }
+    .subtitle, .muted { color: #9ba4b8; }
+    .card { margin-top: 22px; padding: 22px; border: 1px solid #2a3040; border-radius: 14px; background: #171b26; }
+    .heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+    .heading h2 { margin: 0; font-size: 17px; }
+    #latest { color: #f4c84a; }
+    #timeline { position: relative; height: 110px; margin: 26px 8px 0; }
+    .axis { position: absolute; top: 42px; right: 0; left: 0; height: 2px; background: #596176; }
+    .tick { position: absolute; top: 34px; width: 1px; height: 18px; background: #717b91; }
+    .tick span { position: absolute; top: 22px; left: 0; transform: translateX(-50%); color: #9ba4b8; font-size: 12px; white-space: nowrap; }
+    .marker { position: absolute; z-index: 1; top: 16px; height: 54px; width: 2px; background: #f4c84a; box-shadow: 0 0 9px #f4c84a99; }
+    .marker::before { content: ""; position: absolute; top: 24px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: #f4c84a; }
+    .events { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+    .events li { padding: 10px 12px; border-radius: 9px; background: #202636; }
+    .events time { display: block; color: #9ba4b8; font-size: 12px; }
+    .empty { color: #9ba4b8; }
+    .setting { display: flex; align-items: center; gap: 12px; }
+    .setting input { width: 18px; height: 18px; accent-color: #f4c84a; }
+    #status { margin-left: auto; color: #9ba4b8; font-size: 13px; }
+    #error { min-height: 1.5em; color: #ff8d8d; }
+    @media (max-width: 520px) { body { padding: 24px 14px; } .card { padding: 16px; } .heading { display: block; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sleep Sound</h1>
+    <div class="subtitle">Recent sound activity and app settings</div>
+    <section class="card">
+      <div class="heading"><h2>Last 24 hours</h2><span id="latest" class="muted">Loading…</span></div>
+      <div id="timeline" aria-label="Sound playback timeline"></div>
+      <div id="empty" class="empty" hidden>No sounds have played in the last 24 hours.</div>
+      <ul id="events" class="events"></ul>
+      <div id="timeline-error" role="status"></div>
+    </section>
+    <section class="card">
+      <div class="heading"><h2>Windows startup</h2><span class="muted">Current user</span></div>
+      <label class="setting">
+        <input id="startup" type="checkbox" disabled>
+        <span>Start Sleep Sound when I sign in</span>
+        <span id="status">Checking actual startup setting…</span>
+      </label>
+      <div id="error" role="status"></div>
+    </section>
+  </main>
+  <script>
+    const token = new URLSearchParams(location.search).get("token") || "";
+    const request = (url, options = {}) => fetch(url, {
+      ...options,
+      headers: { "X-Sleep-Sound-Token": token, "Content-Type": "application/json", ...options.headers }
+    });
+    const startup = document.getElementById("startup");
+    const status = document.getElementById("status");
+    const error = document.getElementById("error");
+
+    async function loadStartup() {
+      startup.disabled = true;
+      const response = await request("/api/startup");
+      if (!response.ok) throw new Error(await response.text());
+      const data = await response.json();
+      startup.checked = data.enabled;
+      status.textContent = data.enabled ? "Enabled" : "Disabled";
+      error.textContent = "";
+      startup.disabled = false;
+    }
+
+    startup.addEventListener("change", async () => {
+      startup.disabled = true;
+      error.textContent = "";
+      try {
+        const response = await request("/api/startup", {
+          method: "PUT", body: JSON.stringify({ enabled: startup.checked })
+        });
+        if (!response.ok) throw new Error(await response.text());
+        await loadStartup();
+      } catch (e) {
+        error.textContent = `Unable to update startup setting: ${e.message}`;
+        try { await loadStartup(); } catch (_) { status.textContent = "Status unavailable"; }
+      }
+    });
+
+    function renderTimeline(events) {
+      const timeline = document.getElementById("timeline");
+      const list = document.getElementById("events");
+      const empty = document.getElementById("empty");
+      const latest = document.getElementById("latest");
+      timeline.replaceChildren();
+      list.replaceChildren();
+      const now = Date.now();
+      const start = now - 24 * 60 * 60 * 1000;
+      const visible = events.filter(event => {
+        const at = Date.parse(event.at);
+        return at >= start && at <= now;
+      });
+
+      const axis = document.createElement("div");
+      axis.className = "axis";
+      timeline.append(axis);
+      for (let hour = 0; hour <= 24; hour += 2) {
+        const tick = document.createElement("div");
+        tick.className = "tick";
+        tick.style.left = `${hour / 24 * 100}%`;
+        const label = document.createElement("span");
+        label.textContent = new Date(start + hour * 60 * 60 * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        tick.append(label);
+        timeline.append(tick);
+      }
+
+      visible.forEach(event => {
+        const at = Date.parse(event.at);
+        const marker = document.createElement("div");
+        marker.className = "marker";
+        marker.style.left = `${(at - start) / (24 * 60 * 60 * 1000) * 100}%`;
+        marker.title = `${event.sound} — ${new Date(at).toLocaleString()}`;
+        marker.setAttribute("aria-label", marker.title);
+        timeline.append(marker);
+      });
+      empty.hidden = visible.length > 0;
+      if (visible.length) {
+        const last = visible[visible.length - 1];
+        latest.textContent = `Last: ${last.sound} at ${new Date(last.at).toLocaleTimeString()}`;
+        visible.slice().reverse().slice(0, 12).forEach(event => {
+          const item = document.createElement("li");
+          item.textContent = event.sound;
+          const time = document.createElement("time");
+          time.dateTime = event.at;
+          time.textContent = new Date(event.at).toLocaleString();
+          item.append(time);
+          list.append(item);
+        });
+      } else {
+        latest.textContent = "No recent sounds";
+      }
+    }
+
+    async function loadEvents() {
+      try {
+        const response = await request("/api/events");
+        if (!response.ok) throw new Error(await response.text());
+        renderTimeline(await response.json());
+      } catch (e) {
+        document.getElementById("timeline-error").textContent = `Unable to load timeline: ${e.message}`;
+      }
+    }
+
+    loadStartup().catch(e => {
+      status.textContent = "Status unavailable";
+      error.textContent = `Unable to read startup setting: ${e.message}`;
+    });
+    loadEvents();
+    setInterval(loadEvents, 30000);
+    setInterval(() => {
+      if (!startup.disabled) {
+        loadStartup().catch(e => {
+          status.textContent = "Status unavailable";
+          error.textContent = `Unable to read startup setting: ${e.message}`;
+        });
+      }
+    }, 30000);
+  </script>
+</body>
+</html>

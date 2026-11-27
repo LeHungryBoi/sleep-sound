@@ -1,43 +1,24 @@
 # Sleep Sound
 
-A sleep sound application that plays random audio files during specified time periods with configurable intervals.
+Plays random sounds during configured time periods and intervals.
 
-## Quick Start
+## Build and run
 
-See [QUICKSTART.md](QUICKSTART.md) for immediate usage instructions.
+Windows:
 
-## Documentation
-
-- [Quick Start Guide](QUICKSTART.md) - Get started quickly
-- [Go Version README](README_GO.md) - Detailed user guide
-- [Migration Guide](MIGRATION.md) - Python to Go migration details
-- [Refactoring Summary](REFACTORING_SUMMARY.md) - Complete refactoring overview
-
-## Building
-
-```bash
-# Windows
+```powershell
 .\BUILD_go.bat
+.\build\sleep-sound-gui.exe
+```
 
-# Linux/Mac
-chmod +x build_go.sh
+The tray app opens a browser dashboard with the last 24 hours of sound events
+and a Windows startup toggle. Closing the dashboard leaves it in the tray.
+
+Linux (CLI only):
+
+```sh
 ./build_go.sh
+./build/sleep-sound -v
 ```
 
-## Usage
-
-```bash
-# Run with defaults
-./sleep-sound
-
-# Verbose mode
-./sleep-sound -v
-
-# Debug/testing mode
-./sleep-sound -i -v -p
-
-# Force mode (ignore time restrictions)
-./sleep-sound -f
-```
-
-See [QUICKSTART.md](QUICKSTART.md) for all available options and examples.
+Build outputs and copied sound files go in `build/`, which Git ignores.

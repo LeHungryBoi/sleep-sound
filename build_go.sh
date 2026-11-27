@@ -1,9 +1,13 @@
 #!/bin/bash
 echo "Building sleep-sound..."
-go build -o sleep-sound
-if [ $? -eq 0 ]; then
-    echo "Build successful!"
-    echo "Run with: ./sleep-sound [options]"
-else
+mkdir -p build || exit 1
+go build -o build/sleep-sound || {
     echo "Build failed!"
-fi
+    exit 1
+}
+cp -R music build/ || {
+    echo "Unable to copy music files into build/"
+    exit 1
+}
+echo "Build successful!"
+echo "Run with: ./build/sleep-sound [options]"
