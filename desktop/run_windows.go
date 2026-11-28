@@ -139,6 +139,8 @@ func (ui *nativeWindow) create() error {
 							declarative.Label{
 								AssignTo: &ui.manualStatus,
 								Text:     "Manual playback is not added to the activity timeline.",
+								MinSize:  declarative.Size{Width: 600, Height: 48},
+								MaxSize:  declarative.Size{Width: 780, Height: 48},
 							},
 							declarative.CustomWidget{
 								AssignTo:            &ui.timeline,
@@ -170,7 +172,7 @@ func (ui *nativeWindow) create() error {
 									declarative.CheckBox{AssignTo: &ui.verbose, Text: "Verbose logging (-v)", Checked: cfg.Verbose},
 									declarative.CheckBox{AssignTo: &ui.alwaysPlay, Text: "Always play; ignore the probability chance (-p)", Checked: cfg.AlwaysPlay},
 									declarative.CheckBox{AssignTo: &ui.skipInitial, Text: "Skip initial sound on startup (-w)", Checked: cfg.SkipInitialSound},
-									declarative.CheckBox{AssignTo: &ui.audioplayer, Text: "Use audioplayer backend (-ap)", Checked: cfg.UseAudioplayer},
+									declarative.CheckBox{AssignTo: &ui.audioplayer, Text: "Use exclusive audio output; bypass the app mixer (-ap)", Checked: cfg.UseAudioplayer},
 								},
 							},
 							declarative.GroupBox{
@@ -198,11 +200,21 @@ func (ui *nativeWindow) create() error {
 								Layout: declarative.VBox{Margins: declarative.Margins{Left: 10, Top: 8, Right: 10, Bottom: 8}},
 								Children: []declarative.Widget{
 									declarative.CheckBox{AssignTo: &ui.startupToggle, Text: "Start Sleep Sound when I sign in (current user)"},
-									declarative.Label{AssignTo: &ui.startupStatus, Text: "Checking actual startup setting"},
+									declarative.Label{
+										AssignTo: &ui.startupStatus,
+										Text:     "Checking actual startup setting",
+										MinSize:  declarative.Size{Width: 600, Height: 48},
+										MaxSize:  declarative.Size{Width: 780, Height: 48},
+									},
 								},
 							},
 							declarative.PushButton{Text: "Save settings", OnClicked: ui.saveSettings},
-							declarative.Label{AssignTo: &ui.settingsStatus, Text: "Changes are saved to this user account."},
+							declarative.Label{
+								AssignTo: &ui.settingsStatus,
+								Text:     "Changes are saved to this user account.",
+								MinSize:  declarative.Size{Width: 600, Height: 48},
+								MaxSize:  declarative.Size{Width: 780, Height: 48},
+							},
 						},
 					},
 				},
@@ -276,7 +288,6 @@ func (ui *nativeWindow) saveSettings() {
 
 func (ui *nativeWindow) showSettingsError(message string) {
 	ui.settingsStatus.SetText("Not saved: " + message)
-	walk.MsgBox(ui.window, "Unable to save settings", message, walk.MsgBoxIconError)
 }
 
 func (ui *nativeWindow) playManual() {
@@ -285,7 +296,7 @@ func (ui *nativeWindow) playManual() {
 	ui.manualStatus.SetText("Selecting and playing a random sound...")
 
 	go func() {
-		audioFile, err := player.GetRandomAudioFile(cfg.MusicDir)
+		audioFile, err := player.GetRandomAudioFile(cfg.MusicDir, cfg.UseAudioplayer)
 		if err == nil {
 			err = player.NewSoundPlayer(cfg.UseAudioplayer).PlaySound(audioFile)
 		}
@@ -466,5 +477,5 @@ func ShowError(message string) {
 }
 
 func (ui *nativeWindow) showStartupError(err error) {
-	walk.MsgBox(ui.window, "Startup setting", err.Error(), walk.MsgBoxIconError)
+	ui.startupStatus.SetText("Startup setting error: " + err.Error())
 }

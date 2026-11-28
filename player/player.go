@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // SoundPlayer handles audio playback
@@ -22,7 +23,7 @@ func NewSoundPlayer(useAudioplayer bool) *SoundPlayer {
 }
 
 // GetRandomAudioFile returns a random audio file path from the music directory
-func GetRandomAudioFile(musicDir string) (string, error) {
+func GetRandomAudioFile(musicDir string, useAudioplayer bool) (string, error) {
 	files, err := os.ReadDir(musicDir)
 	if err != nil {
 		return "", fmt.Errorf("failed to read music directory: %w", err)
@@ -30,7 +31,7 @@ func GetRandomAudioFile(musicDir string) (string, error) {
 
 	var audioFiles []string
 	for _, file := range files {
-		if !file.IsDir() {
+		if !file.IsDir() && isSupportedAudioFile(file.Name(), useAudioplayer) {
 			audioFiles = append(audioFiles, file.Name())
 		}
 	}
@@ -45,6 +46,17 @@ func GetRandomAudioFile(musicDir string) (string, error) {
 
 	fullPath := filepath.Join(musicDir, selectedFile)
 	return fullPath, nil
+}
+
+func isSupportedAudioFile(name string, useAudioplayer bool) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".wav":
+		return true
+	case ".mp3":
+		return runtime.GOOS == "windows" && useAudioplayer
+	default:
+		return false
+	}
 }
 
 // SetVolume generates a random volume level

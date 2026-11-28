@@ -16,9 +16,11 @@ hides it; use the tray menu to reopen or quit. The Activity tab shows sound
 events from the last 24 hours. Settings includes playback, schedule, interval,
 and current-user sign-in options. Scheduler settings apply immediately. The
 startup sound option applies the next time the app launches.
-Windows defaults follow the legacy launch options: audioplayer enabled and
-initial sound skipped. The Activity tab's manual play button does not add events
-to the timeline.
+Windows defaults follow the legacy launch options: exclusive audio output
+enabled and the initial sound skipped. Exclusive output bypasses the Windows
+per-app volume mixer while a sound is playing; other apps may be unable to play
+audio during that short interval. The Activity tab's manual play button does
+not add events to the timeline.
 Keep each generated `.manifest` file beside its matching executable.
 
 Settings and playback history are stored in the user's `SleepSound` config
@@ -33,6 +35,8 @@ Linux (CLI only):
 ```
 
 CLI options include `-f`, `-i`, `-v`, `-p`, `-w`, `-b`, `-o`, `-smin`,
-`-smax`, and `-rmin`/`-rmax`. Windows `-ap` uses the audioplayer backend for
-WAV and MP3 files. Build outputs and copied sounds go in `build/`, which Git
-ignores.
+`-smax`, and `-rmin`/`-rmax`. Windows defaults to WASAPI exclusive output;
+`-ap=false` selects shared WAV playback instead. Exclusive playback decodes
+PCM/IEEE-float WAV and MP3 files and adapts them to a format supported by the
+active output device. Build outputs and copied sounds go in `build/`, which
+Git ignores.

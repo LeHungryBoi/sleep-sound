@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"sleep-sound/config"
@@ -19,7 +20,7 @@ import (
 var (
 	force          = flag.Bool("f", false, "force noise when not at booming time")
 	interval       = flag.Bool("i", false, "short silent interval for debugging")
-	ap             = flag.Bool("ap", false, "use audioplayer backend on Windows")
+	ap             = flag.Bool("ap", runtime.GOOS == "windows", "use WASAPI exclusive output on Windows")
 	verbose        = flag.Bool("v", false, "print out silent or boom")
 	begin          = flag.String("b", "", "beginning time of boom")
 	over           = flag.String("o", "", "over time of boom")
@@ -38,17 +39,26 @@ func main() {
 
 	// Initialize configuration
 	cfg := config.DefaultConfig()
+	executable, err := os.Executable()
+	if err != nil {
+		exitWithError(fmt.Errorf("unable to resolve app path: %w", err))
+	}
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		exitWithError(fmt.Errorf("unable to resolve working directory: %w", err))
+	}
+	musicDir, err := resolveMusicDir(executable, workingDirectory)
+	if err != nil {
+		exitWithError(err)
+	}
+	cfg.MusicDir = musicDir
 	if *gui {
-		executable, err := os.Executable()
-		if err != nil {
-			exitWithError(fmt.Errorf("unable to resolve desktop app path: %w", err))
-		}
-		cfg.MusicDir = filepath.Join(filepath.Dir(executable), "music")
 		loaded, err := config.LoadUserSettings(*cfg)
 		if err != nil {
 			exitWithError(fmt.Errorf("load saved settings: %w", err))
 		}
 		*cfg = loaded
+		cfg.MusicDir = musicDir
 	}
 
 	applyCLIFlags(cfg)
@@ -70,11 +80,11 @@ func main() {
 	}
 
 	// Check if music directory exists
-	musicDir, err := os.Stat(cfg.MusicDir)
+	musicInfo, err := os.Stat(cfg.MusicDir)
 	if err != nil {
 		exitWithError(fmt.Errorf("access music directory %q: %w", cfg.MusicDir, err))
 	}
-	if !musicDir.IsDir() {
+	if !musicInfo.IsDir() {
 		exitWithError(fmt.Errorf("music path is not a directory: %s", cfg.MusicDir))
 	}
 
@@ -90,6 +100,24 @@ func main() {
 	}
 
 	runScheduler(context.Background(), config.NewStore(*cfg), nil)
+}
+
+func resolveMusicDir(executablePath, workingDirectory string) (string, error) {
+	executableMusicDir := filepath.Join(filepath.Dir(executablePath), "music")
+	workingMusicDir := filepath.Join(workingDirectory, "music")
+	for _, candidate := range []string{executableMusicDir, workingMusicDir} {
+		info, err := os.Stat(candidate)
+		if err == nil {
+			if !info.IsDir() {
+				return "", fmt.Errorf("music path is not a directory: %s", candidate)
+			}
+			return candidate, nil
+		}
+		if !os.IsNotExist(err) {
+			return "", fmt.Errorf("access music directory %q: %w", candidate, err)
+		}
+	}
+	return "", fmt.Errorf("music directory was not found at %q or %q", executableMusicDir, workingMusicDir)
 }
 
 func runScheduler(ctx context.Context, settings *config.Store, events *eventlog.Log) {
@@ -199,7 +227,7 @@ func applyCLIFlags(cfg *config.Config) {
 
 // playRandomSound plays a random sound from the music directory
 func playRandomSound(soundPlayer *player.SoundPlayer, cfg *config.Config, events *eventlog.Log) {
-	audioFile, err := player.GetRandomAudioFile(cfg.MusicDir)
+	audioFile, err := player.GetRandomAudioFile(cfg.MusicDir, cfg.UseAudioplayer)
 	if err != nil {
 		reportPlaybackError(events, "getting random audio file: %v", err)
 		return
