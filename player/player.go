@@ -54,26 +54,28 @@ func SetVolume(min, max float64) float64 {
 
 // PlaySound plays an audio file using platform-specific methods
 func (sp *SoundPlayer) PlaySound(audioFile string) error {
-	if sp.useAudioplayer {
-		// For audioplayer library (not implemented in this version)
-		return fmt.Errorf("audioplayer mode not yet implemented")
-	}
-
 	platform := runtime.GOOS
 	switch platform {
 	case "linux":
+		if sp.useAudioplayer {
+			return fmt.Errorf("audioplayer backend is only available on Windows")
+		}
 		cmd := exec.Command("aplay", "-D", "plughw:CARD=D1,DEV=0", audioFile)
 		err := cmd.Run()
 		if err != nil {
 			return fmt.Errorf("failed to play sound on Linux: %w", err)
 		}
 	case "windows":
-		// On Windows, we'll use PowerShell to play sound
-		cmd := exec.Command("powershell", "-c", 
-			fmt.Sprintf(`(New-Object Media.SoundPlayer "%s").PlaySync()`, audioFile))
-		err := cmd.Run()
-		if err != nil {
-			return fmt.Errorf("failed to play sound on Windows: %w", err)
+		if sp.useAudioplayer {
+			if err := playWithAudioplayer(audioFile); err != nil {
+				return fmt.Errorf("failed to play sound on Windows: %w", err)
+			}
+		} else {
+			cmd := exec.Command("powershell", "-c",
+				fmt.Sprintf(`(New-Object Media.SoundPlayer "%s").PlaySync()`, audioFile))
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("failed to play sound on Windows: %w", err)
+			}
 		}
 	default:
 		return fmt.Errorf("unsupported platform: %s", platform)

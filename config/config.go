@@ -4,23 +4,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // Config holds all configuration for the sleep sound application
 type Config struct {
-	MusicDir           string
-	SilentIntervalMin  int
-	SilentIntervalMax  int
-	TimeBegin          string
-	TimeOver           string
-	Possibility        int
-	Force              bool
-	SkipInitialSound   bool
-	Verbose            bool
-	UseAudioplayer     bool
-	RythmicPauseMin    float64
-	RythmicPauseMax    float64
-	DebugInterval      bool
+	MusicDir          string  `json:"-"`
+	SilentIntervalMin int     `json:"silent_interval_min"`
+	SilentIntervalMax int     `json:"silent_interval_max"`
+	TimeBegin         string  `json:"time_begin"`
+	TimeOver          string  `json:"time_over"`
+	Possibility       int     `json:"possibility"`
+	Force             bool    `json:"force"`
+	SkipInitialSound  bool    `json:"skip_initial_sound"`
+	Verbose           bool    `json:"verbose"`
+	UseAudioplayer    bool    `json:"use_audioplayer"`
+	RythmicPauseMin   float64 `json:"rythmic_pause_min"`
+	RythmicPauseMax   float64 `json:"rythmic_pause_max"`
+	DebugInterval     bool    `json:"debug_interval"`
+	AlwaysPlay        bool    `json:"always_play"`
 }
 
 // DefaultConfig returns a Config with default values
@@ -38,7 +40,7 @@ func DefaultConfig() *Config {
 		Force:             false,
 		SkipInitialSound:  true,
 		Verbose:           false,
-		UseAudioplayer:    false,
+		UseAudioplayer:    runtime.GOOS == "windows",
 		RythmicPauseMin:   0.2,
 		RythmicPauseMax:   0.4,
 		DebugInterval:     false,

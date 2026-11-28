@@ -19,11 +19,11 @@ import (
 var (
 	force          = flag.Bool("f", false, "force noise when not at booming time")
 	interval       = flag.Bool("i", false, "short silent interval for debugging")
-	ap             = flag.Bool("ap", false, "use audioplayer library")
+	ap             = flag.Bool("ap", false, "use audioplayer backend on Windows")
 	verbose        = flag.Bool("v", false, "print out silent or boom")
 	begin          = flag.String("b", "", "beginning time of boom")
 	over           = flag.String("o", "", "over time of boom")
-	wait           = flag.Bool("w", false, "skip initial sleep sound right after execution")
+	wait           = flag.Bool("w", false, "skip initial sound on startup")
 	p              = flag.Bool("p", false, "to force the possibility to be true")
 	rmin           = flag.Float64("rmin", 0, "rythmic pause minimum")
 	rmax           = flag.Float64("rmax", 0, "rythmic pause maximum")
@@ -44,54 +44,30 @@ func main() {
 			exitWithError(fmt.Errorf("unable to resolve desktop app path: %w", err))
 		}
 		cfg.MusicDir = filepath.Join(filepath.Dir(executable), "music")
+		loaded, err := config.LoadUserSettings(*cfg)
+		if err != nil {
+			exitWithError(fmt.Errorf("load saved settings: %w", err))
+		}
+		*cfg = loaded
 	}
 
-	// Apply command-line arguments
-	if *force {
-		cfg.Force = true
+	applyCLIFlags(cfg)
+
+	if cfg.Force {
 		fmt.Println("force is True")
 	} else {
 		fmt.Println("force is False")
 	}
 
-	if *interval {
-		cfg.DebugInterval = true
-	}
-
-	if *ap {
-		cfg.UseAudioplayer = true
-	}
-
-	if *begin != "" {
-		cfg.TimeBegin = *begin
-	}
-
-	if *over != "" {
-		cfg.TimeOver = *over
-	}
-
-	if *rmin > 0 {
-		cfg.RythmicPauseMin = *rmin
-	}
-
-	if *rmax > 0 {
-		cfg.RythmicPauseMax = *rmax
-	}
-
-	if *smin > 0 {
-		cfg.SilentIntervalMin = *smin
-	}
-
-	if *smax > 0 {
-		cfg.SilentIntervalMax = *smax
-	}
-
-	if *wait {
-		cfg.SkipInitialSound = false
-	}
-
 	// Apply debug settings if needed
-	cfg.ApplyDebugSettings()
+	if !*gui {
+		cfg.ApplyDebugSettings()
+	}
+	if *gui {
+		if err := cfg.Validate(); err != nil {
+			exitWithError(fmt.Errorf("invalid desktop settings: %w", err))
+		}
+	}
 
 	// Check if music directory exists
 	musicDir, err := os.Stat(cfg.MusicDir)
@@ -107,26 +83,31 @@ func main() {
 		if err != nil {
 			exitWithError(fmt.Errorf("unable to initialize sound timeline: %w", err))
 		}
-		if err := desktop.Run(cfg, events, runScheduler); err != nil {
+		if err := desktop.Run(config.NewStore(*cfg), events, runScheduler); err != nil {
 			exitWithError(fmt.Errorf("unable to start desktop app: %w", err))
 		}
 		return
 	}
 
-	runScheduler(context.Background(), cfg, nil)
+	runScheduler(context.Background(), config.NewStore(*cfg), nil)
 }
 
-func runScheduler(ctx context.Context, cfg *config.Config, events *eventlog.Log) {
-	// Create sound player
-	soundPlayer := player.NewSoundPlayer(cfg.UseAudioplayer)
-
+func runScheduler(ctx context.Context, settings *config.Store, events *eventlog.Log) {
+	cfg, _ := settings.Snapshot()
 	// Play initial sound if not skipped
 	if !cfg.SkipInitialSound {
-		playRandomSound(soundPlayer, cfg, events)
+		playRandomSound(player.NewSoundPlayer(cfg.UseAudioplayer), &cfg, events)
 	}
 
-	// Main loop
 	for ctx.Err() == nil {
+		cfg, changed := settings.Snapshot()
+		effective := cfg
+		if cfg.DebugInterval {
+			effective.SilentIntervalMin = 1
+			effective.SilentIntervalMax = 2
+			effective.RythmicPauseMin = 0.2
+			effective.RythmicPauseMax = 0.4
+		}
 		boomingTime := timeutil.IsBoomingTime(cfg.TimeBegin, cfg.TimeOver)
 
 		if cfg.Verbose {
@@ -138,47 +119,82 @@ func runScheduler(ctx context.Context, cfg *config.Config, events *eventlog.Log)
 		}
 
 		if boomingTime || cfg.Force {
-			// Set silent interval
-			silentInterval := randomInt(cfg.SilentIntervalMin, cfg.SilentIntervalMax)
+			silentInterval := randomInt(effective.SilentIntervalMin, effective.SilentIntervalMax)
 			fmt.Printf("Waiting for %d seconds\n", silentInterval)
 			fmt.Printf("sleeping for %d\n", silentInterval)
-			if !sleep(ctx, time.Duration(silentInterval)*time.Second) {
-				return
-			}
-
-			// Randomly set how many burst sounds to play
-			boomBurstMin := 1
-			boomBurstMax := 1
-			boomBurstAmount := randomInt(boomBurstMin, boomBurstMax)
-
-			for boomBurstCount := 0; boomBurstCount < boomBurstAmount; boomBurstCount++ {
-				willBoom := true
-				if !*p {
-					willBoom = randomBool(cfg.Possibility)
-				}
-
-				if willBoom {
-					playRandomSound(soundPlayer, cfg, events)
-					fmt.Printf("%d / %d\n", boomBurstCount+1, boomBurstAmount)
-				}
-
-				rythmicPause := randomFloat(cfg.RythmicPauseMin, cfg.RythmicPauseMax)
-				if willBoom {
-					fmt.Printf("hold on %.2f\n", rythmicPause)
-				} else {
-					fmt.Println("it's a dud")
-				}
-
-				if !sleep(ctx, time.Duration(rythmicPause*1000)*time.Millisecond) {
+			if !waitForConfig(ctx, changed, time.Duration(silentInterval)*time.Second) {
+				if ctx.Err() != nil {
 					return
 				}
+				continue
+			}
+
+			cfg, changed = settings.Snapshot()
+			if !timeutil.IsBoomingTime(cfg.TimeBegin, cfg.TimeOver) && !cfg.Force {
+				continue
+			}
+			willBoom := cfg.AlwaysPlay || randomBool(cfg.Possibility)
+			if willBoom {
+				playRandomSound(player.NewSoundPlayer(cfg.UseAudioplayer), &cfg, events)
+				fmt.Println("1 / 1")
+			}
+
+			effective = cfg
+			if cfg.DebugInterval {
+				effective.RythmicPauseMin = 0.2
+				effective.RythmicPauseMax = 0.4
+			}
+			rythmicPause := randomFloat(effective.RythmicPauseMin, effective.RythmicPauseMax)
+			if willBoom {
+				fmt.Printf("hold on %.2f\n", rythmicPause)
+			} else {
+				fmt.Println("it's a dud")
+			}
+			if !waitForConfig(ctx, changed, time.Duration(rythmicPause*1000)*time.Millisecond) {
+				if ctx.Err() != nil {
+					return
+				}
+				continue
 			}
 		}
 
-		if !sleep(ctx, time.Second) {
-			return
+		if !waitForConfig(ctx, changed, time.Second) {
+			if ctx.Err() != nil {
+				return
+			}
 		}
 	}
+}
+
+func applyCLIFlags(cfg *config.Config) {
+	flag.Visit(func(visited *flag.Flag) {
+		switch visited.Name {
+		case "f":
+			cfg.Force = *force
+		case "i":
+			cfg.DebugInterval = *interval
+		case "ap":
+			cfg.UseAudioplayer = *ap
+		case "v":
+			cfg.Verbose = *verbose
+		case "b":
+			cfg.TimeBegin = *begin
+		case "o":
+			cfg.TimeOver = *over
+		case "w":
+			cfg.SkipInitialSound = *wait
+		case "p":
+			cfg.AlwaysPlay = *p
+		case "rmin":
+			cfg.RythmicPauseMin = *rmin
+		case "rmax":
+			cfg.RythmicPauseMax = *rmax
+		case "smin":
+			cfg.SilentIntervalMin = *smin
+		case "smax":
+			cfg.SilentIntervalMax = *smax
+		}
+	})
 }
 
 // playRandomSound plays a random sound from the music directory
@@ -221,11 +237,13 @@ func exitWithError(err error) {
 	os.Exit(1)
 }
 
-func sleep(ctx context.Context, duration time.Duration) bool {
+func waitForConfig(ctx context.Context, changed <-chan struct{}, duration time.Duration) bool {
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		return false
+	case <-changed:
 		return false
 	case <-timer.C:
 		return true
