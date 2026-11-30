@@ -11,7 +11,7 @@ Windows:
 .\build\sleep-sound-gui.exe
 ```
 
-The native app opens a window and adds a system-tray icon. Closing the window
+The native app opens a window and adds a system-tray icon. The Activity tab checks for updates at startup and lets you manually check or install the latest successful Windows build from `main`. GitHub Actions rebuilds the Windows app on every push to `main`; the updater downloads the rolling `main-latest` package, verifies its GitHub SHA-256 asset digest when available, then restarts the app. Closing the window
 hides it; use the tray menu to reopen or quit. The Activity tab shows sound
 events from the last 24 hours. Settings includes playback, schedule, interval,
 and current-user sign-in options. Scheduler settings apply immediately. The
