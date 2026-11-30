@@ -1,0 +1,45 @@
+name: Build latest main for Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: latest-main-windows-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          $env:BUILD_COMMIT = "${{ github.sha }}"
+          .\BUILD_go.bat
+          if ($LASTEXITCODE -ne 0) { throw "BUILD_go.bat failed" }
+          Set-Content -Path build\build-info.txt -Value "Commit: ${{ github.sha }}" -Encoding ascii
+          Compress-Archive -Path build\sleep-sound-gui.exe, build\sleep-sound-gui.exe.manifest, build\music, build\build-info.txt -DestinationPath sleep-sound-windows-amd64.zip -Force
+
+      - name: Replace rolling latest-main release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release delete main-latest --cleanup-tag --yes 2>$null
+          gh release create main-latest sleep-sound-windows-amd64.zip --target "${{ github.sha }}" --prerelease --title "Latest main build" --notes "Commit: ${{ github.sha }}`nAutomatically built from the latest main commit."
