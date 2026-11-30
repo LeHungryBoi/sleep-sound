@@ -42,4 +42,5 @@ jobs:
         shell: pwsh
         run: |
           gh release delete main-latest --cleanup-tag --yes 2>$null
+          git push origin :refs/tags/main-latest 2>$null
           gh release create main-latest sleep-sound-windows-amd64.zip --target "${{ github.sha }}" --prerelease --title "Latest main build" --notes "Commit: ${{ github.sha }}`nAutomatically built from the latest main commit."
