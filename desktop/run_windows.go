@@ -4,13 +4,6 @@ package desktop
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"io"
-	"net/http"
-	"os"
-	"os/exec"
 	"fmt"
 	"path/filepath"
 	"strconv"
