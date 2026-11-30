@@ -144,6 +144,7 @@ func (ui *nativeWindow) create() error {
 								MinSize:  declarative.Size{Width: 600, Height: 48},
 								MaxSize:  declarative.Size{Width: 780, Height: 48},
 							},
+							declarative.Label{Text: "Timeline: green = active window · gray = outside · red = current time · yellow = sound"},
 							declarative.CustomWidget{
 								AssignTo:            &ui.timeline,
 								MinSize:             declarative.Size{Width: 600, Height: 145},
