@@ -224,6 +224,7 @@ try {
   Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 }
 `
 	scriptPath := filepath.Join(os.TempDir(), fmt.Sprintf("sleep-sound-update-%d.ps1", os.Getpid()))
@@ -236,5 +237,6 @@ try {
 		_ = os.Remove(scriptPath)
 		return fmt.Errorf("start update helper: %w", err)
 	}
+	go cmd.Wait()
 	return nil
 }
