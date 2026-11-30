@@ -112,6 +112,7 @@ func Run(settings *config.Store, events *eventlog.Log, start func(context.Contex
 	ctx, cancel := context.WithCancel(context.Background())
 	go start(ctx, settings, events)
 	go ui.refreshLoop(ctx)
+	ui.checkForUpdates() // Check automatically at startup; the Activity tab also has a manual check.
 	exitCode := ui.window.Run()
 	cancel()
 	if exitCode != 0 {
