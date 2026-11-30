@@ -377,12 +377,16 @@ func (ui *nativeWindow) toggleStartup() {
 func (ui *nativeWindow) refreshLoop(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	updateTicker := time.NewTicker(6 * time.Hour)
+	defer updateTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			ui.window.Synchronize(ui.refreshEvents)
+		case <-updateTicker.C:
+			ui.window.Synchronize(ui.checkForUpdates)
 		}
 	}
 }
