@@ -377,8 +377,10 @@ func (ui *nativeWindow) refreshEvents() {
 	cfg, _ := ui.settings.Snapshot()
 	if cfg.Force {
 		ui.scheduleStatus.SetText(fmt.Sprintf("Schedule: 24/7 — time window ignored; random interval %d–%d sec", cfg.SilentIntervalMin, cfg.SilentIntervalMax))
+	} else if scheduleActiveAt(now, cfg) {
+		ui.scheduleStatus.SetText(fmt.Sprintf("Schedule: ACTIVE NOW — window %s–%s", formatClock(cfg.TimeBegin), formatClock(cfg.TimeOver)))
 	} else {
-		ui.scheduleStatus.SetText(fmt.Sprintf("Schedule: active %s–%s; outside this window, playback is paused", formatClock(cfg.TimeBegin), formatClock(cfg.TimeOver)))
+		ui.scheduleStatus.SetText(fmt.Sprintf("Schedule: OUTSIDE WINDOW — playback resumes at %s", formatClock(cfg.TimeBegin)))
 	}
 	ui.timelineEvents = ui.events.Recent(since)
 	if err := ui.timeline.Invalidate(); err != nil {
@@ -440,12 +442,13 @@ func (ui *nativeWindow) paintTimeline(canvas *walk.Canvas, _ walk.Rectangle) err
 		return err
 	}
 	defer inactiveBrush.Dispose()
-	nowPen, err := walk.NewCosmeticPen(walk.PenSolid, walk.RGB(220, 65, 65))
+	nowBrush, err := walk.NewSolidColorBrush(walk.RGB(220, 65, 65))
 	if err != nil {
 		return err
 	}
-	if err := nowPen.SetWidth(2); err != nil {
-		nowPen.Dispose()
+	defer nowBrush.Dispose()
+	nowPen, err := walk.NewGeometricPen(walk.PenSolid, 2, nowBrush)
+	if err != nil {
 		return err
 	}
 	defer nowPen.Dispose()
@@ -519,7 +522,7 @@ func (ui *nativeWindow) paintTimeline(canvas *walk.Canvas, _ walk.Rectangle) err
 	}
 
 	// The red vertical marker tracks the current time on the rolling 24-hour axis.
-	nowX := right
+	nowX := right - 1
 	if err := canvas.DrawLinePixels(nowPen, walk.Point{X: nowX, Y: axisY - 42}, walk.Point{X: nowX, Y: axisY + 22}); err != nil {
 		return err
 	}
