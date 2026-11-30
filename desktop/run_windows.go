@@ -4,6 +4,13 @@ package desktop
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -34,6 +41,10 @@ type nativeWindow struct {
 	force          *walk.CheckBox
 	debug          *walk.CheckBox
 	verbose        *walk.CheckBox
+	updateStatus   *walk.Label
+	checkUpdateBtn *walk.PushButton
+	updateBtn      *walk.PushButton
+	buildCommit    string
 	skipInitial    *walk.CheckBox
 	audioplayer    *walk.CheckBox
 	begin          *walk.LineEdit
@@ -49,8 +60,8 @@ type nativeWindow struct {
 	updatingStart  bool
 }
 
-func Run(settings *config.Store, events *eventlog.Log, start func(context.Context, *config.Store, *eventlog.Log)) error {
-	ui := &nativeWindow{settings: settings, events: events}
+func Run(settings *config.Store, events *eventlog.Log, start func(context.Context, *config.Store, *eventlog.Log), buildCommit string) error {
+	ui := &nativeWindow{settings: settings, events: events, buildCommit: buildCommit}
 	if err := ui.create(); err != nil {
 		return err
 	}
@@ -153,6 +164,16 @@ func (ui *nativeWindow) create() error {
 								PaintMode:           declarative.PaintBuffered,
 								InvalidatesOnResize: true,
 							},
+							declarative.Label{Text: "Updates"},
+							declarative.Label{AssignTo: &ui.updateStatus, Text: "Current build: " + shortCommit(ui.buildCommit) + " — check GitHub for the latest main build.", MinSize: declarative.Size{Width: 600, Height: 32}},
+							declarative.Composite{
+								Layout: declarative.HBox{Spacing: 8},
+								Children: []declarative.Widget{
+									declarative.PushButton{AssignTo: &ui.checkUpdateBtn, Text: "Check for updates", OnClicked: ui.checkForUpdates},
+									declarative.PushButton{AssignTo: &ui.updateBtn, Text: "Update now", Enabled: false, OnClicked: ui.updateNow},
+								},
+							},
+							declarative.Label{Text: "Updates track every successful Windows build from the latest main commit."},
 							declarative.Label{Text: "Recent sounds"},
 							declarative.TextEdit{
 								AssignTo:      &ui.eventList,
