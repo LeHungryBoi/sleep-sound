@@ -18,6 +18,7 @@ import (
 )
 
 var (
+	buildCommit    = "dev"
 	force          = flag.Bool("f", false, "force noise when not at booming time")
 	interval       = flag.Bool("i", false, "short silent interval for debugging")
 	ap             = flag.Bool("ap", runtime.GOOS == "windows", "use WASAPI exclusive output on Windows")
@@ -93,7 +94,7 @@ func main() {
 		if err != nil {
 			exitWithError(fmt.Errorf("unable to initialize sound timeline: %w", err))
 		}
-		if err := desktop.Run(config.NewStore(*cfg), events, runScheduler); err != nil {
+		if err := desktop.Run(config.NewStore(*cfg), events, runScheduler, buildCommit); err != nil {
 			exitWithError(fmt.Errorf("unable to start desktop app: %w", err))
 		}
 		return
