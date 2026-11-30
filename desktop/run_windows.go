@@ -546,7 +546,7 @@ func (ui *nativeWindow) paintTimeline(canvas *walk.Canvas, _ walk.Rectangle) err
 	if err := canvas.DrawLinePixels(nowPen, walk.Point{X: nowX, Y: axisY - 42}, walk.Point{X: nowX, Y: axisY + 22}); err != nil {
 		return err
 	}
-	if err := canvas.DrawTextPixels("NOW", font, walk.RGB(220, 65, 65), walk.Rectangle{X: nowX - 36, Y: axisY - 58, Width: 36, Height: 14}, walk.TextFar|walk.TextSingleLine); err != nil {
+	if err := canvas.DrawTextPixels("NOW", font, walk.RGB(220, 65, 65), walk.Rectangle{X: nowX - 36, Y: axisY - 58, Width: 36, Height: 14}, walk.TextRight|walk.TextSingleLine); err != nil {
 		return err
 	}
 	return nil
