@@ -22,6 +22,7 @@ import (
 type nativeWindow struct {
 	window         *walk.MainWindow
 	timeline       *walk.CustomWidget
+	scheduleStatus *walk.Label
 	latest         *walk.Label
 	eventList      *walk.TextEdit
 	manualPlay     *walk.PushButton
@@ -130,6 +131,7 @@ func (ui *nativeWindow) create() error {
 						Title:  "Activity",
 						Layout: declarative.VBox{Margins: declarative.Margins{Left: 12, Top: 12, Right: 12, Bottom: 12}},
 						Children: []declarative.Widget{
+							declarative.Label{AssignTo: &ui.scheduleStatus, Text: "Schedule: checking..."},
 							declarative.Label{AssignTo: &ui.latest, Text: "Last sound: none"},
 							declarative.PushButton{
 								AssignTo:  &ui.manualPlay,
@@ -283,7 +285,8 @@ func (ui *nativeWindow) saveSettings() {
 		return
 	}
 	ui.settings.Update(next)
-	ui.settingsStatus.SetText("Saved. Scheduler settings apply immediately; startup sound applies next launch.")
+	ui.refreshEvents()
+	ui.settingsStatus.SetText("Saved. Scheduler settings (including the time-window mode) apply immediately; no restart required. Startup sound applies next launch.")
 }
 
 func (ui *nativeWindow) showSettingsError(message string) {
@@ -371,6 +374,12 @@ func (ui *nativeWindow) refreshLoop(ctx context.Context) {
 func (ui *nativeWindow) refreshEvents() {
 	now := time.Now()
 	since := now.Add(-24 * time.Hour)
+	cfg, _ := ui.settings.Snapshot()
+	if cfg.Force {
+		ui.scheduleStatus.SetText(fmt.Sprintf("Schedule: 24/7 — time window ignored; random interval %d–%d sec", cfg.SilentIntervalMin, cfg.SilentIntervalMax))
+	} else {
+		ui.scheduleStatus.SetText(fmt.Sprintf("Schedule: active %s–%s; outside this window, playback is paused", formatClock(cfg.TimeBegin), formatClock(cfg.TimeOver)))
+	}
 	ui.timelineEvents = ui.events.Recent(since)
 	if err := ui.timeline.Invalidate(); err != nil {
 		ui.settingsStatus.SetText(fmt.Sprintf("Timeline refresh failed: %v", err))
@@ -421,6 +430,25 @@ func (ui *nativeWindow) paintTimeline(canvas *walk.Canvas, _ walk.Rectangle) err
 		return err
 	}
 	defer markerBrush.Dispose()
+	activeBrush, err := walk.NewSolidColorBrush(walk.RGB(218, 239, 225))
+	if err != nil {
+		return err
+	}
+	defer activeBrush.Dispose()
+	inactiveBrush, err := walk.NewSolidColorBrush(walk.RGB(238, 240, 243))
+	if err != nil {
+		return err
+	}
+	defer inactiveBrush.Dispose()
+	nowPen, err := walk.NewCosmeticPen(walk.PenSolid, walk.RGB(220, 65, 65))
+	if err != nil {
+		return err
+	}
+	if err := nowPen.SetWidth(2); err != nil {
+		nowPen.Dispose()
+		return err
+	}
+	defer nowPen.Dispose()
 	font, err := walk.NewFont("Segoe UI", 9, 0)
 	if err != nil {
 		return err
@@ -431,27 +459,57 @@ func (ui *nativeWindow) paintTimeline(canvas *walk.Canvas, _ walk.Rectangle) err
 	if right <= left {
 		return nil
 	}
-	if err := canvas.DrawLinePixels(axisPen, walk.Point{X: left, Y: axisY}, walk.Point{X: right, Y: axisY}); err != nil {
-		return err
-	}
+
 	now := time.Now()
 	start := now.Add(-24 * time.Hour)
+	cfg, _ := ui.settings.Snapshot()
+	const daySeconds = 24 * 60 * 60
+	plotWidth := right - left
+	bandTop, bandBottom := axisY-20, axisY+20
+
+	// Paint the configured active/inactive schedule as contiguous time bands.
+	// Sampling at one-minute resolution keeps midnight-crossing windows clear.
+	for minute := 0; minute < 24*60; {
+		active := cfg.Force || scheduleActiveAt(start.Add(time.Duration(minute)*time.Minute), cfg)
+		runStart := minute
+		for minute < 24*60 {
+			nextActive := cfg.Force || scheduleActiveAt(start.Add(time.Duration(minute)*time.Minute), cfg)
+			if nextActive != active {
+				break
+			}
+			minute++
+		}
+		x1 := left + plotWidth*runStart/(24*60)
+		x2 := left + plotWidth*minute/(24*60)
+		if x2 <= x1 {
+			x2 = x1 + 1
+		}
+		brush := inactiveBrush
+		if active {
+			brush = activeBrush
+		}
+		if err := canvas.FillRectanglePixels(brush, walk.Rectangle{X: x1, Y: bandTop, Width: x2 - x1, Height: bandBottom - bandTop}); err != nil {
+			return err
+		}
+	}
+
 	textColor := walk.RGB(90, 98, 110)
 	for hour := 0; hour <= 24; hour += 3 {
-		x := left + (right-left)*hour/24
+		x := left + plotWidth*hour/24
 		if err := canvas.DrawLinePixels(axisPen, walk.Point{X: x, Y: axisY - 5}, walk.Point{X: x, Y: axisY + 5}); err != nil {
 			return err
 		}
 		label := start.Add(time.Duration(hour) * time.Hour).Format("15:04")
-		if err := canvas.DrawTextPixels(label, font, textColor, walk.Rectangle{X: x - 24, Y: axisY + 9, Width: 48, Height: 20}, walk.TextCenter|walk.TextSingleLine); err != nil {
+		if err := canvas.DrawTextPixels(label, font, textColor, walk.Rectangle{X: x - 24, Y: axisY + 25, Width: 48, Height: 20}, walk.TextCenter|walk.TextSingleLine); err != nil {
 			return err
 		}
 	}
+
 	for _, event := range ui.timelineEvents {
 		if event.At.Before(start) || event.At.After(now) {
 			continue
 		}
-		x := left + int(float64(right-left)*event.At.Sub(start).Seconds()/(24*60*60))
+		x := left + int(float64(plotWidth)*event.At.Sub(start).Seconds()/daySeconds)
 		if err := canvas.DrawLinePixels(markerPen, walk.Point{X: x, Y: axisY - 28}, walk.Point{X: x, Y: axisY + 1}); err != nil {
 			return err
 		}
@@ -459,7 +517,52 @@ func (ui *nativeWindow) paintTimeline(canvas *walk.Canvas, _ walk.Rectangle) err
 			return err
 		}
 	}
+
+	// The red vertical marker tracks the current time on the rolling 24-hour axis.
+	nowX := right
+	if err := canvas.DrawLinePixels(nowPen, walk.Point{X: nowX, Y: axisY - 42}, walk.Point{X: nowX, Y: axisY + 22}); err != nil {
+		return err
+	}
+	if err := canvas.DrawTextPixels("NOW", font, walk.RGB(220, 65, 65), walk.Rectangle{X: nowX - 36, Y: axisY - 58, Width: 36, Height: 14}, walk.TextFar|walk.TextSingleLine); err != nil {
+		return err
+	}
 	return nil
+}
+
+func formatClock(value string) string {
+	if len(value) == 4 {
+		return value[:2] + ":" + value[2:]
+	}
+	return value
+}
+
+// scheduleActiveAt mirrors timeutil.IsBoomingTime's strict/inclusive boundary
+// behavior, but evaluates a supplied timestamp so the historical timeline can
+// render the same configured window across the full 24-hour range.
+func scheduleActiveAt(at time.Time, cfg config.Config) bool {
+	begin := clockMinutes(cfg.TimeBegin)
+	over := clockMinutes(cfg.TimeOver)
+	current := at.Hour()*60 + at.Minute()
+
+	if begin < over {
+		return current > begin && current < over
+	}
+	if begin > over {
+		return !(current > over && current < begin)
+	}
+	return true
+}
+
+func clockMinutes(value string) int {
+	if len(value) != 4 {
+		return 0
+	}
+	hour, errHour := strconv.Atoi(value[:2])
+	minute, errMinute := strconv.Atoi(value[2:])
+	if errHour != nil || errMinute != nil {
+		return 0
+	}
+	return hour*60 + minute
 }
 
 func ShowError(message string) {
